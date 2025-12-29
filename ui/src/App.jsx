@@ -1,88 +1,104 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './App.css'
 
-// 임시 메뉴 데이터
-const menuData = [
-  {
-    id: 1,
-    name: '아메리카노(ICE)',
-    price: 4000,
-    description: '시원한 아이스 아메리카노',
-    imageUrl: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=400&h=300&fit=crop',
-    options: [
-      { name: '샷 추가', price: 500 },
-      { name: '시럽 추가', price: 0 }
-    ]
-  },
-  {
-    id: 2,
-    name: '아메리카노(HOT)',
-    price: 4000,
-    description: '따뜻한 핫 아메리카노',
-    imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&h=300&fit=crop',
-    options: [
-      { name: '샷 추가', price: 500 },
-      { name: '시럽 추가', price: 0 }
-    ]
-  },
-  {
-    id: 3,
-    name: '카페라떼',
-    price: 5000,
-    description: '부드러운 카페라떼',
-    imageUrl: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=400&h=300&fit=crop',
-    options: [
-      { name: '샷 추가', price: 500 },
-      { name: '시럽 추가', price: 0 }
-    ]
-  },
-  {
-    id: 4,
-    name: '카푸치노',
-    price: 5000,
-    description: '진한 에스프레소와 우유 거품',
-    imageUrl: 'https://images.unsplash.com/photo-1572442388796-11668a67e53d?w=400&h=300&fit=crop',
-    options: [
-      { name: '샷 추가', price: 500 },
-      { name: '시럽 추가', price: 0 }
-    ]
-  },
-  {
-    id: 5,
-    name: '바닐라라떼',
-    price: 5500,
-    description: '달콤한 바닐라 시럽이 들어간 라떼',
-    imageUrl: 'https://images.unsplash.com/photo-1570968914860-6b1c6e0e4b0a?w=400&h=300&fit=crop',
-    options: [
-      { name: '샷 추가', price: 500 },
-      { name: '시럽 추가', price: 0 }
-    ]
-  },
-  {
-    id: 6,
-    name: '카라멜마키아토',
-    price: 5500,
-    description: '카라멜 시럽과 에스프레소의 조화',
-    imageUrl: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=400&h=300&fit=crop',
-    options: [
-      { name: '샷 추가', price: 500 },
-      { name: '시럽 추가', price: 0 }
-    ]
-  }
-]
+const API_BASE_URL = 'http://localhost:3000/api'
 
 function App() {
   const [currentView, setCurrentView] = useState('order') // 'order' or 'admin'
   const [cart, setCart] = useState([])
-  const [orders, setOrders] = useState([]) // 주문 목록
-  const [inventory, setInventory] = useState([
-    { menuId: 1, menuName: '아메리카노(ICE)', stock: 10 },
-    { menuId: 2, menuName: '아메리카노(HOT)', stock: 10 },
-    { menuId: 3, menuName: '카페라떼', stock: 10 },
-    { menuId: 4, menuName: '카푸치노', stock: 5 },
-    { menuId: 5, menuName: '바닐라라떼', stock: 3 },
-    { menuId: 6, menuName: '카라멜마키아토', stock: 0 }
-  ])
+  const [menus, setMenus] = useState([])
+  const [orders, setOrders] = useState([])
+  const [inventory, setInventory] = useState([])
+  const [dashboardStats, setDashboardStats] = useState({
+    totalOrders: 0,
+    pendingOrders: 0,
+    preparingOrders: 0,
+    completedOrders: 0
+  })
+  const [loading, setLoading] = useState(true)
+
+  // 메뉴 목록 로드
+  const loadMenus = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/menus`)
+      if (!response.ok) throw new Error('메뉴 조회 실패')
+      const data = await response.json()
+      setMenus(data.menus)
+    } catch (error) {
+      console.error('메뉴 로드 오류:', error)
+      alert('메뉴를 불러오는데 실패했습니다.')
+    }
+  }
+
+  // 주문 목록 로드
+  const loadOrders = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/orders`)
+      if (!response.ok) throw new Error('주문 목록 조회 실패')
+      const data = await response.json()
+      // API 응답 형식을 프론트엔드 형식으로 변환
+      const formattedOrders = data.orders.map(order => ({
+        orderId: order.id,
+        orderTime: order.orderTime,
+        items: order.items,
+        totalAmount: order.totalAmount,
+        status: order.status
+      }))
+      setOrders(formattedOrders)
+    } catch (error) {
+      console.error('주문 목록 로드 오류:', error)
+    }
+  }
+
+  // 재고 현황 로드
+  const loadInventory = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/inventory`)
+      if (!response.ok) throw new Error('재고 현황 조회 실패')
+      const data = await response.json()
+      setInventory(data.inventory)
+    } catch (error) {
+      console.error('재고 현황 로드 오류:', error)
+    }
+  }
+
+  // 대시보드 통계 로드
+  const loadDashboardStats = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/dashboard`)
+      if (!response.ok) throw new Error('대시보드 통계 조회 실패')
+      const data = await response.json()
+      setDashboardStats(data)
+    } catch (error) {
+      console.error('대시보드 통계 로드 오류:', error)
+    }
+  }
+
+  // 초기 데이터 로드
+  useEffect(() => {
+    const initData = async () => {
+      setLoading(true)
+      await Promise.all([
+        loadMenus(),
+        loadOrders(),
+        loadInventory(),
+        loadDashboardStats()
+      ])
+      setLoading(false)
+    }
+    initData()
+
+    // 관리자 화면일 때 주기적으로 데이터 갱신
+    const interval = setInterval(() => {
+      if (currentView === 'admin') {
+        loadOrders()
+        loadInventory()
+        loadDashboardStats()
+      }
+    }, 3000) // 3초마다 갱신
+
+    return () => clearInterval(interval)
+  }, [currentView])
 
   // 장바구니에 아이템 추가
   const addToCart = (menu, selectedOptions) => {
@@ -184,110 +200,124 @@ function App() {
   const totalAmount = cart.reduce((sum, item) => sum + item.totalPrice, 0)
 
   // 주문하기
-  const handleOrder = () => {
+  const handleOrder = async () => {
     if (cart.length === 0) return
     
-    // 주문 생성
-    const newOrder = {
-      orderId: Date.now(),
-      orderTime: new Date(),
-      items: cart.map(item => ({
-        menuId: item.menuId,
-        menuName: item.menuName,
-        quantity: item.quantity,
-        price: item.basePrice + item.optionPrice,
-        selectedOptions: item.selectedOptions.map(opt => opt.name)
-      })),
-      totalAmount: totalAmount,
-      status: 'pending' // pending -> received -> preparing -> completed
+    try {
+      // 옵션 ID 매핑 (옵션 이름으로 ID 찾기)
+      const items = cart.map(item => {
+        const menu = menus.find(m => m.id === item.menuId)
+        const optionIds = item.selectedOptions.map(optName => {
+          const option = menu?.options.find(opt => opt.name === optName.name)
+          return option?.id
+        }).filter(id => id !== undefined)
+        
+        return {
+          menuId: item.menuId,
+          quantity: item.quantity,
+          optionIds
+        }
+      })
+
+      const response = await fetch(`${API_BASE_URL}/orders`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          items,
+          totalAmount
+        })
+      })
+
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.error || '주문 생성 실패')
+      }
+
+      const data = await response.json()
+      alert('주문이 완료되었습니다!')
+      setCart([])
+      
+      // 주문 목록 새로고침
+      await loadOrders()
+      await loadDashboardStats()
+    } catch (error) {
+      console.error('주문 생성 오류:', error)
+      alert(`주문 생성 실패: ${error.message}`)
     }
-    
-    setOrders([newOrder, ...orders])
-    alert('주문이 완료되었습니다!')
-    setCart([])
   }
 
   // 재고 업데이트
-  const updateStock = (menuId, delta) => {
-    setInventory(prevInventory => prevInventory.map(item => {
-      if (item.menuId === menuId) {
-        const newStock = Math.max(0, item.stock + delta)
-        return { ...item, stock: newStock }
-      }
-      return item
-    }))
-  }
+  const updateStock = async (menuId, delta) => {
+    try {
+      const inventoryItem = inventory.find(inv => inv.menuId === menuId)
+      if (!inventoryItem) return
+      
+      const newStock = Math.max(0, inventoryItem.stock + delta)
+      
+      const response = await fetch(`${API_BASE_URL}/admin/inventory/${menuId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ stock: newStock })
+      })
 
-  // 재고 확인 (주문 접수 가능 여부)
-  const checkStockAvailability = (orderItems) => {
-    const insufficientItems = []
-    orderItems.forEach(orderItem => {
-      const inventoryItem = inventory.find(inv => inv.menuId === orderItem.menuId)
-      if (!inventoryItem || inventoryItem.stock < orderItem.quantity) {
-        insufficientItems.push({
-          menuName: orderItem.menuName,
-          required: orderItem.quantity,
-          available: inventoryItem ? inventoryItem.stock : 0
-        })
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.error || '재고 수정 실패')
       }
-    })
-    return insufficientItems
+
+      // 재고 현황 새로고침
+      await loadInventory()
+    } catch (error) {
+      console.error('재고 수정 오류:', error)
+      alert(`재고 수정 실패: ${error.message}`)
+    }
   }
 
   // 주문 상태 변경
-  const updateOrderStatus = (orderId, newStatus) => {
-    const order = orders.find(o => o.orderId === orderId)
-    if (!order) return
+  const updateOrderStatus = async (orderId, newStatus) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ status: newStatus })
+      })
 
-    // 주문 접수 시 재고 차감 및 검증 (바로 제조 중으로 변경)
-    if (newStatus === 'preparing' && order.status === 'pending') {
-      const insufficientItems = checkStockAvailability(order.items)
-      
-      if (insufficientItems.length > 0) {
-        const message = insufficientItems.map(item => 
-          `${item.menuName}: 필요 ${item.required}개, 재고 ${item.available}개`
-        ).join('\n')
-        alert(`재고가 부족합니다:\n${message}\n\n재고를 먼저 보충해주세요.`)
-        return // 주문 접수 중단
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.error || '주문 상태 변경 실패')
       }
 
-      // 재고 차감 (동기적으로 처리)
-      setInventory(prevInventory => {
-        const updatedInventory = [...prevInventory]
-        order.items.forEach(orderItem => {
-          const inventoryIndex = updatedInventory.findIndex(inv => inv.menuId === orderItem.menuId)
-          if (inventoryIndex !== -1) {
-            updatedInventory[inventoryIndex] = {
-              ...updatedInventory[inventoryIndex],
-              stock: Math.max(0, updatedInventory[inventoryIndex].stock - orderItem.quantity)
-            }
-          }
-        })
-        return updatedInventory
-      })
+      const data = await response.json()
       
-      // 주문 접수 성공 알림
-      alert('주문이 접수되었습니다.')
-    }
+      // 알림
+      if (newStatus === 'preparing') {
+        alert('주문이 접수되었습니다.')
+      } else if (newStatus === 'completed') {
+        alert('제조가 완료되었습니다.')
+      }
 
-    // 제조 완료 시 알림
-    if (newStatus === 'completed' && order.status === 'preparing') {
-      alert('제조가 완료되었습니다.')
+      // 데이터 새로고침
+      await loadOrders()
+      await loadInventory()
+      await loadDashboardStats()
+    } catch (error) {
+      console.error('주문 상태 변경 오류:', error)
+      alert(`주문 상태 변경 실패: ${error.message}`)
     }
-
-    setOrders(orders.map(order => 
-      order.orderId === orderId 
-        ? { ...order, status: newStatus }
-        : order
-    ))
   }
 
-  // 대시보드 통계 계산
-  const dashboardStats = {
-    totalOrders: orders.length,
-    pendingOrders: orders.filter(o => o.status === 'pending').length,
-    preparingOrders: orders.filter(o => o.status === 'preparing').length,
-    completedOrders: orders.filter(o => o.status === 'completed').length
+  if (loading) {
+    return (
+      <div className="app">
+        <div style={{ textAlign: 'center', padding: '50px' }}>로딩 중...</div>
+      </div>
+    )
   }
 
   return (
@@ -296,7 +326,7 @@ function App() {
       <div className="main-content">
         {currentView === 'order' ? (
           <>
-            <MenuSection menus={menuData} onAddToCart={addToCart} inventory={inventory} />
+            <MenuSection menus={menus} onAddToCart={addToCart} inventory={inventory} />
             <ShoppingCart 
               cart={cart} 
               onUpdateQuantity={updateQuantity}
@@ -371,9 +401,9 @@ function MenuCard({ menu, onAddToCart, stock }) {
 
   const handleOptionChange = (option, checked) => {
     if (checked) {
-      setSelectedOptions([...selectedOptions, option])
+      setSelectedOptions([...selectedOptions, { name: option.name, price: option.price, id: option.id }])
     } else {
-      setSelectedOptions(selectedOptions.filter(opt => opt.name !== option.name))
+      setSelectedOptions(selectedOptions.filter(opt => opt.id !== option.id))
     }
   }
 

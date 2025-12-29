@@ -2,6 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import pool from './config/db.js';
+import menusRouter from './routes/menus.js';
+import ordersRouter from './routes/orders.js';
+import adminRouter from './routes/admin.js';
 
 // 환경 변수 로드
 dotenv.config();
@@ -37,6 +40,11 @@ app.get('/api/health', async (req, res) => {
     });
   }
 });
+
+// API 라우트
+app.use('/api/menus', menusRouter);
+app.use('/api/orders', ordersRouter);
+app.use('/api/admin', adminRouter);
 
 // 서버 시작
 app.listen(PORT, () => {
