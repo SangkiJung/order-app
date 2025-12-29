@@ -72,7 +72,17 @@ const menuData = [
 ]
 
 function App() {
+  const [currentView, setCurrentView] = useState('order') // 'order' or 'admin'
   const [cart, setCart] = useState([])
+  const [orders, setOrders] = useState([]) // 주문 목록
+  const [inventory, setInventory] = useState([
+    { menuId: 1, menuName: '아메리카노(ICE)', stock: 10 },
+    { menuId: 2, menuName: '아메리카노(HOT)', stock: 10 },
+    { menuId: 3, menuName: '카페라떼', stock: 10 },
+    { menuId: 4, menuName: '카푸치노', stock: 5 },
+    { menuId: 5, menuName: '바닐라라떼', stock: 3 },
+    { menuId: 6, menuName: '카라멜마키아토', stock: 0 }
+  ])
 
   // 장바구니에 아이템 추가
   const addToCart = (menu, selectedOptions) => {
@@ -132,35 +142,111 @@ function App() {
   const handleOrder = () => {
     if (cart.length === 0) return
     
+    // 주문 생성
+    const newOrder = {
+      orderId: Date.now(),
+      orderTime: new Date(),
+      items: cart.map(item => ({
+        menuId: item.menuId,
+        menuName: item.menuName,
+        quantity: item.quantity,
+        price: item.basePrice + item.optionPrice,
+        selectedOptions: item.selectedOptions.map(opt => opt.name)
+      })),
+      totalAmount: totalAmount,
+      status: 'pending' // pending -> received -> preparing -> completed
+    }
+    
+    setOrders([newOrder, ...orders])
     alert('주문이 완료되었습니다!')
     setCart([])
   }
 
+  // 재고 업데이트
+  const updateStock = (menuId, delta) => {
+    setInventory(inventory.map(item => {
+      if (item.menuId === menuId) {
+        const newStock = Math.max(0, item.stock + delta)
+        return { ...item, stock: newStock }
+      }
+      return item
+    }))
+  }
+
+  // 주문 상태 변경
+  const updateOrderStatus = (orderId, newStatus) => {
+    const order = orders.find(o => o.orderId === orderId)
+    if (!order) return
+
+    // 주문 접수 시 재고 차감
+    if (newStatus === 'received' && order.status === 'pending') {
+      order.items.forEach(item => {
+        updateStock(item.menuId, -item.quantity)
+      })
+    }
+
+    setOrders(orders.map(order => 
+      order.orderId === orderId 
+        ? { ...order, status: newStatus }
+        : order
+    ))
+  }
+
+  // 대시보드 통계 계산
+  const dashboardStats = {
+    totalOrders: orders.length,
+    receivedOrders: orders.filter(o => o.status === 'received' || o.status === 'preparing' || o.status === 'completed').length,
+    preparingOrders: orders.filter(o => o.status === 'preparing').length,
+    completedOrders: orders.filter(o => o.status === 'completed').length
+  }
+
   return (
     <div className="app">
-      <Header />
+      <Header currentView={currentView} onViewChange={setCurrentView} />
       <div className="main-content">
-        <MenuSection menus={menuData} onAddToCart={addToCart} />
-        <ShoppingCart 
-          cart={cart} 
-          onUpdateQuantity={updateQuantity}
-          onRemove={removeFromCart}
-          totalAmount={totalAmount}
-          onOrder={handleOrder}
-        />
+        {currentView === 'order' ? (
+          <>
+            <MenuSection menus={menuData} onAddToCart={addToCart} />
+            <ShoppingCart 
+              cart={cart} 
+              onUpdateQuantity={updateQuantity}
+              onRemove={removeFromCart}
+              totalAmount={totalAmount}
+              onOrder={handleOrder}
+            />
+          </>
+        ) : (
+          <AdminView
+            dashboardStats={dashboardStats}
+            inventory={inventory}
+            onUpdateStock={updateStock}
+            orders={orders}
+            onUpdateOrderStatus={updateOrderStatus}
+          />
+        )}
       </div>
     </div>
   )
 }
 
 // 헤더 컴포넌트
-function Header() {
+function Header({ currentView, onViewChange }) {
   return (
     <header className="header">
       <div className="logo">COZY</div>
       <div className="nav-buttons">
-        <button className="nav-btn active">주문하기</button>
-        <button className="nav-btn">관리자</button>
+        <button 
+          className={`nav-btn ${currentView === 'order' ? 'active' : ''}`}
+          onClick={() => onViewChange('order')}
+        >
+          주문하기
+        </button>
+        <button 
+          className={`nav-btn ${currentView === 'admin' ? 'active' : ''}`}
+          onClick={() => onViewChange('admin')}
+        >
+          관리자
+        </button>
       </div>
     </header>
   )
@@ -289,6 +375,188 @@ function ShoppingCart({ cart, onUpdateQuantity, onRemove, totalAmount, onOrder }
               주문하기
             </button>
           </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// 관리자 화면 컴포넌트
+function AdminView({ dashboardStats, inventory, onUpdateStock, orders, onUpdateOrderStatus }) {
+  return (
+    <>
+      <AdminDashboard stats={dashboardStats} />
+      <InventorySection inventory={inventory} onUpdateStock={onUpdateStock} />
+      <OrderSection orders={orders} onUpdateOrderStatus={onUpdateOrderStatus} />
+    </>
+  )
+}
+
+// 관리자 대시보드 컴포넌트
+function AdminDashboard({ stats }) {
+  return (
+    <section className="admin-dashboard">
+      <h2 className="section-title">관리자 대시보드</h2>
+      <div className="dashboard-stats">
+        <div className="stat-item">
+          <span className="stat-label">총 주문</span>
+          <span className="stat-value">{stats.totalOrders}</span>
+        </div>
+        <div className="stat-item">
+          <span className="stat-label">주문 접수</span>
+          <span className="stat-value">{stats.receivedOrders}</span>
+        </div>
+        <div className="stat-item">
+          <span className="stat-label">제조 중</span>
+          <span className="stat-value">{stats.preparingOrders}</span>
+        </div>
+        <div className="stat-item">
+          <span className="stat-label">제조 완료</span>
+          <span className="stat-value">{stats.completedOrders}</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// 재고 현황 컴포넌트
+function InventorySection({ inventory, onUpdateStock }) {
+  const getStockStatus = (stock) => {
+    if (stock === 0) return { text: '품절', color: '#ef4444' }
+    if (stock < 5) return { text: '주의', color: '#f59e0b' }
+    return { text: '정상', color: '#10b981' }
+  }
+
+  return (
+    <section className="inventory-section">
+      <h2 className="section-title">재고 현황</h2>
+      <div className="inventory-grid">
+        {inventory.map(item => {
+          const status = getStockStatus(item.stock)
+          return (
+            <div key={item.menuId} className="inventory-card">
+              <div className="inventory-info">
+                <h3 className="inventory-menu-name">{item.menuName}</h3>
+                <div className="inventory-stock">
+                  <span className="stock-quantity">{item.stock}개</span>
+                  <span className="stock-status" style={{ color: status.color }}>
+                    {status.text}
+                  </span>
+                </div>
+              </div>
+              <div className="inventory-controls">
+                <button 
+                  className="stock-btn decrease"
+                  onClick={() => onUpdateStock(item.menuId, -1)}
+                  disabled={item.stock === 0}
+                >
+                  -
+                </button>
+                <button 
+                  className="stock-btn increase"
+                  onClick={() => onUpdateStock(item.menuId, 1)}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+// 주문 현황 컴포넌트
+function OrderSection({ orders, onUpdateOrderStatus }) {
+  const formatDateTime = (date) => {
+    const d = new Date(date)
+    const month = d.getMonth() + 1
+    const day = d.getDate()
+    const hours = d.getHours()
+    const minutes = d.getMinutes().toString().padStart(2, '0')
+    return `${month}월 ${day}일 ${hours}:${minutes}`
+  }
+
+  const getStatusButton = (order) => {
+    if (order.status === 'pending') {
+      return (
+        <button 
+          className="status-btn received"
+          onClick={() => onUpdateOrderStatus(order.orderId, 'received')}
+        >
+          주문 접수
+        </button>
+      )
+    } else if (order.status === 'received') {
+      return (
+        <button 
+          className="status-btn preparing"
+          onClick={() => onUpdateOrderStatus(order.orderId, 'preparing')}
+        >
+          제조 시작
+        </button>
+      )
+    } else if (order.status === 'preparing') {
+      return (
+        <button 
+          className="status-btn completed"
+          onClick={() => onUpdateOrderStatus(order.orderId, 'completed')}
+        >
+          제조 완료
+        </button>
+      )
+    } else {
+      return <span className="status-text completed">제조 완료</span>
+    }
+  }
+
+  const getStatusLabel = (status) => {
+    const labels = {
+      'pending': '주문 접수 전',
+      'received': '주문 접수',
+      'preparing': '제조 중',
+      'completed': '제조 완료'
+    }
+    return labels[status] || status
+  }
+
+  return (
+    <section className="order-section">
+      <h2 className="section-title">주문 현황</h2>
+      {orders.length === 0 ? (
+        <p className="order-empty">주문이 없습니다.</p>
+      ) : (
+        <div className="order-list">
+          {orders.map(order => (
+            <div key={order.orderId} className="order-item">
+              <div className="order-header">
+                <span className="order-time">{formatDateTime(order.orderTime)}</span>
+                <span className={`order-status-badge ${order.status}`}>
+                  {getStatusLabel(order.status)}
+                </span>
+              </div>
+              <div className="order-items">
+                {order.items.map((item, index) => (
+                  <div key={index} className="order-item-detail">
+                    <span className="order-item-name">
+                      {item.menuName}
+                      {item.selectedOptions.length > 0 && 
+                        ` (${item.selectedOptions.join(', ')})`
+                      } x {item.quantity}
+                    </span>
+                    <span className="order-item-price">
+                      {(item.price * item.quantity).toLocaleString()}원
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="order-footer">
+                <span className="order-total">총 {order.totalAmount.toLocaleString()}원</span>
+                {getStatusButton(order)}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </section>
