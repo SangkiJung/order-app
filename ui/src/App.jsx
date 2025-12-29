@@ -90,16 +90,37 @@ function App() {
     const cartItemKey = `${menu.id}-${optionNames}`
     
     const existingItem = cart.find(item => item.key === cartItemKey)
+    const inventoryItem = inventory.find(inv => inv.menuId === menu.id)
+    const availableStock = inventoryItem ? inventoryItem.stock : 0
+    
+    // 장바구니에 이미 담긴 같은 메뉴의 총 수량 계산 (옵션 상관없이)
+    const totalCartQuantity = cart
+      .filter(item => item.menuId === menu.id)
+      .reduce((sum, item) => sum + item.quantity, 0)
     
     if (existingItem) {
       // 이미 장바구니에 있으면 수량 증가
+      const newQuantity = existingItem.quantity + 1
+      
+      // 재고 확인 (장바구니에 담긴 총 수량 고려)
+      if (totalCartQuantity + 1 > availableStock) {
+        alert(`${menu.name}의 재고가 부족합니다.\n재고: ${availableStock}개\n장바구니: ${totalCartQuantity}개\n요청 수량: ${newQuantity}개`)
+        return
+      }
+      
       setCart(cart.map(item => 
         item.key === cartItemKey 
-          ? { ...item, quantity: item.quantity + 1, totalPrice: (item.basePrice + item.optionPrice) * (item.quantity + 1) }
+          ? { ...item, quantity: newQuantity, totalPrice: (item.basePrice + item.optionPrice) * newQuantity }
           : item
       ))
     } else {
       // 새로 추가
+      // 재고 확인 (장바구니에 담긴 총 수량 고려)
+      if (totalCartQuantity + 1 > availableStock) {
+        alert(`${menu.name}의 재고가 부족합니다.\n재고: ${availableStock}개\n장바구니: ${totalCartQuantity}개`)
+        return
+      }
+      
       const optionPrice = selectedOptions.reduce((sum, opt) => sum + opt.price, 0)
       const newItem = {
         key: cartItemKey,
@@ -117,17 +138,41 @@ function App() {
 
   // 장바구니 아이템 수량 변경
   const updateQuantity = (key, delta) => {
-    setCart(cart.map(item => {
-      if (item.key === key) {
-        const newQuantity = Math.max(1, item.quantity + delta)
-        return {
-          ...item,
-          quantity: newQuantity,
-          totalPrice: (item.basePrice + item.optionPrice) * newQuantity
+    setCart(prevCart => {
+      const targetItem = prevCart.find(item => item.key === key)
+      if (!targetItem) return prevCart
+      
+      const newQuantity = Math.max(1, targetItem.quantity + delta)
+      
+      // 수량 증가 시 재고 확인 (장바구니에 담긴 총 수량 고려)
+      if (delta > 0) {
+        const inventoryItem = inventory.find(inv => inv.menuId === targetItem.menuId)
+        const availableStock = inventoryItem ? inventoryItem.stock : 0
+        
+        // 장바구니에 이미 담긴 같은 메뉴의 총 수량 계산 (현재 아이템 제외)
+        const otherCartQuantity = prevCart
+          .filter(item => item.menuId === targetItem.menuId && item.key !== key)
+          .reduce((sum, item) => sum + item.quantity, 0)
+        
+        const totalRequestedQuantity = otherCartQuantity + newQuantity
+        
+        if (totalRequestedQuantity > availableStock) {
+          alert(`${targetItem.menuName}의 재고가 부족합니다.\n재고: ${availableStock}개\n장바구니(기타): ${otherCartQuantity}개\n요청 수량: ${newQuantity}개`)
+          return prevCart // 수량 변경하지 않음
         }
       }
-      return item
-    }))
+      
+      return prevCart.map(item => {
+        if (item.key === key) {
+          return {
+            ...item,
+            quantity: newQuantity,
+            totalPrice: (item.basePrice + item.optionPrice) * newQuantity
+          }
+        }
+        return item
+      })
+    })
   }
 
   // 장바구니 아이템 삭제
@@ -164,7 +209,7 @@ function App() {
 
   // 재고 업데이트
   const updateStock = (menuId, delta) => {
-    setInventory(inventory.map(item => {
+    setInventory(prevInventory => prevInventory.map(item => {
       if (item.menuId === menuId) {
         const newStock = Math.max(0, item.stock + delta)
         return { ...item, stock: newStock }
@@ -173,16 +218,56 @@ function App() {
     }))
   }
 
+  // 재고 확인 (주문 접수 가능 여부)
+  const checkStockAvailability = (orderItems) => {
+    const insufficientItems = []
+    orderItems.forEach(orderItem => {
+      const inventoryItem = inventory.find(inv => inv.menuId === orderItem.menuId)
+      if (!inventoryItem || inventoryItem.stock < orderItem.quantity) {
+        insufficientItems.push({
+          menuName: orderItem.menuName,
+          required: orderItem.quantity,
+          available: inventoryItem ? inventoryItem.stock : 0
+        })
+      }
+    })
+    return insufficientItems
+  }
+
   // 주문 상태 변경
   const updateOrderStatus = (orderId, newStatus) => {
     const order = orders.find(o => o.orderId === orderId)
     if (!order) return
 
-    // 주문 접수 시 재고 차감
+    // 주문 접수 시 재고 차감 및 검증
     if (newStatus === 'received' && order.status === 'pending') {
-      order.items.forEach(item => {
-        updateStock(item.menuId, -item.quantity)
+      const insufficientItems = checkStockAvailability(order.items)
+      
+      if (insufficientItems.length > 0) {
+        const message = insufficientItems.map(item => 
+          `${item.menuName}: 필요 ${item.required}개, 재고 ${item.available}개`
+        ).join('\n')
+        alert(`재고가 부족합니다:\n${message}\n\n재고를 먼저 보충해주세요.`)
+        return // 주문 접수 중단
+      }
+
+      // 재고 차감 (동기적으로 처리)
+      setInventory(prevInventory => {
+        const updatedInventory = [...prevInventory]
+        order.items.forEach(orderItem => {
+          const inventoryIndex = updatedInventory.findIndex(inv => inv.menuId === orderItem.menuId)
+          if (inventoryIndex !== -1) {
+            updatedInventory[inventoryIndex] = {
+              ...updatedInventory[inventoryIndex],
+              stock: Math.max(0, updatedInventory[inventoryIndex].stock - orderItem.quantity)
+            }
+          }
+        })
+        return updatedInventory
       })
+      
+      // 주문 접수 성공 알림
+      alert('주문이 접수되었습니다.')
     }
 
     setOrders(orders.map(order => 
@@ -195,7 +280,7 @@ function App() {
   // 대시보드 통계 계산
   const dashboardStats = {
     totalOrders: orders.length,
-    receivedOrders: orders.filter(o => o.status === 'received' || o.status === 'preparing' || o.status === 'completed').length,
+    receivedOrders: orders.filter(o => o.status === 'received').length,
     preparingOrders: orders.filter(o => o.status === 'preparing').length,
     completedOrders: orders.filter(o => o.status === 'completed').length
   }
@@ -206,7 +291,7 @@ function App() {
       <div className="main-content">
         {currentView === 'order' ? (
           <>
-            <MenuSection menus={menuData} onAddToCart={addToCart} />
+            <MenuSection menus={menuData} onAddToCart={addToCart} inventory={inventory} />
             <ShoppingCart 
               cart={cart} 
               onUpdateQuantity={updateQuantity}
@@ -253,21 +338,31 @@ function Header({ currentView, onViewChange }) {
 }
 
 // 메뉴 섹션 컴포넌트
-function MenuSection({ menus, onAddToCart }) {
+function MenuSection({ menus, onAddToCart, inventory }) {
   return (
     <section className="menu-section">
       <div className="menu-grid">
-        {menus.map(menu => (
-          <MenuCard key={menu.id} menu={menu} onAddToCart={onAddToCart} />
-        ))}
+        {menus.map(menu => {
+          const inventoryItem = inventory.find(inv => inv.menuId === menu.id)
+          const stock = inventoryItem ? inventoryItem.stock : 0
+          return (
+            <MenuCard 
+              key={menu.id} 
+              menu={menu} 
+              onAddToCart={onAddToCart} 
+              stock={stock}
+            />
+          )
+        })}
       </div>
     </section>
   )
 }
 
 // 메뉴 카드 컴포넌트
-function MenuCard({ menu, onAddToCart }) {
+function MenuCard({ menu, onAddToCart, stock }) {
   const [selectedOptions, setSelectedOptions] = useState([])
+  const isOutOfStock = stock === 0
 
   const handleOptionChange = (option, checked) => {
     if (checked) {
@@ -278,22 +373,25 @@ function MenuCard({ menu, onAddToCart }) {
   }
 
   const handleAddToCart = () => {
+    if (isOutOfStock) return
     onAddToCart(menu, selectedOptions)
     setSelectedOptions([]) // 옵션 초기화
   }
 
   return (
-    <div className="menu-card">
+    <div className={`menu-card ${isOutOfStock ? 'out-of-stock' : ''}`}>
       <div className="menu-image">
         {menu.imageUrl ? (
           <img src={menu.imageUrl} alt={menu.name} className="menu-img" />
         ) : (
           <div className="image-placeholder">이미지</div>
         )}
+        {isOutOfStock && <div className="stock-overlay">품절</div>}
       </div>
       <div className="menu-info">
         <h3 className="menu-name">{menu.name}</h3>
         <p className="menu-price">{menu.price.toLocaleString()}원</p>
+        {isOutOfStock && <p className="stock-warning">재고 없음</p>}
         <p className="menu-description">{menu.description}</p>
         <div className="menu-options">
           {menu.options.map((option, index) => (
@@ -302,6 +400,7 @@ function MenuCard({ menu, onAddToCart }) {
                 type="checkbox"
                 checked={selectedOptions.some(opt => opt.name === option.name)}
                 onChange={(e) => handleOptionChange(option, e.target.checked)}
+                disabled={isOutOfStock}
               />
               <span>
                 {option.name} {option.price > 0 && `(+${option.price.toLocaleString()}원)`}
@@ -309,8 +408,12 @@ function MenuCard({ menu, onAddToCart }) {
             </label>
           ))}
         </div>
-        <button className="add-to-cart-btn" onClick={handleAddToCart}>
-          담기
+        <button 
+          className={`add-to-cart-btn ${isOutOfStock ? 'disabled' : ''}`} 
+          onClick={handleAddToCart}
+          disabled={isOutOfStock}
+        >
+          {isOutOfStock ? '품절' : '담기'}
         </button>
       </div>
     </div>
