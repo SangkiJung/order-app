@@ -239,8 +239,8 @@ function App() {
     const order = orders.find(o => o.orderId === orderId)
     if (!order) return
 
-    // 주문 접수 시 재고 차감 및 검증
-    if (newStatus === 'received' && order.status === 'pending') {
+    // 주문 접수 시 재고 차감 및 검증 (바로 제조 중으로 변경)
+    if (newStatus === 'preparing' && order.status === 'pending') {
       const insufficientItems = checkStockAvailability(order.items)
       
       if (insufficientItems.length > 0) {
@@ -270,6 +270,11 @@ function App() {
       alert('주문이 접수되었습니다.')
     }
 
+    // 제조 완료 시 알림
+    if (newStatus === 'completed' && order.status === 'preparing') {
+      alert('제조가 완료되었습니다.')
+    }
+
     setOrders(orders.map(order => 
       order.orderId === orderId 
         ? { ...order, status: newStatus }
@@ -280,7 +285,7 @@ function App() {
   // 대시보드 통계 계산
   const dashboardStats = {
     totalOrders: orders.length,
-    receivedOrders: orders.filter(o => o.status === 'received').length,
+    pendingOrders: orders.filter(o => o.status === 'pending').length,
     preparingOrders: orders.filter(o => o.status === 'preparing').length,
     completedOrders: orders.filter(o => o.status === 'completed').length
   }
@@ -506,8 +511,8 @@ function AdminDashboard({ stats }) {
           <span className="stat-value">{stats.totalOrders}</span>
         </div>
         <div className="stat-item">
-          <span className="stat-label">주문 접수</span>
-          <span className="stat-value">{stats.receivedOrders}</span>
+          <span className="stat-label">주문 대기</span>
+          <span className="stat-value">{stats.pendingOrders}</span>
         </div>
         <div className="stat-item">
           <span className="stat-label">제조 중</span>
@@ -585,19 +590,10 @@ function OrderSection({ orders, onUpdateOrderStatus }) {
     if (order.status === 'pending') {
       return (
         <button 
-          className="status-btn received"
-          onClick={() => onUpdateOrderStatus(order.orderId, 'received')}
-        >
-          주문 접수
-        </button>
-      )
-    } else if (order.status === 'received') {
-      return (
-        <button 
           className="status-btn preparing"
           onClick={() => onUpdateOrderStatus(order.orderId, 'preparing')}
         >
-          제조 시작
+          주문 접수
         </button>
       )
     } else if (order.status === 'preparing') {
@@ -617,7 +613,6 @@ function OrderSection({ orders, onUpdateOrderStatus }) {
   const getStatusLabel = (status) => {
     const labels = {
       'pending': '주문 접수 전',
-      'received': '주문 접수',
       'preparing': '제조 중',
       'completed': '제조 완료'
     }
