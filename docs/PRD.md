@@ -417,3 +417,566 @@
 }
 ```
 
+## 6. 백엔드 개발 요구사항
+
+### 6.1 데이터 모델
+
+#### 6.1.1 Menus (메뉴)
+메뉴 정보를 저장하는 테이블입니다.
+
+**필드:**
+- `id` (PRIMARY KEY): 메뉴 고유 식별자 (자동 증가)
+- `name` (VARCHAR): 커피 이름 (예: "아메리카노(ICE)", "카페라떼")
+- `description` (TEXT): 메뉴 설명
+- `price` (INTEGER): 기본 가격 (원 단위)
+- `imageUrl` (VARCHAR): 이미지 URL
+- `stock` (INTEGER): 재고 수량
+- `createdAt` (TIMESTAMP): 생성 일시
+- `updatedAt` (TIMESTAMP): 수정 일시
+
+**제약 조건:**
+- `name`: NOT NULL, UNIQUE
+- `price`: NOT NULL, >= 0
+- `stock`: NOT NULL, >= 0
+
+#### 6.1.2 Options (옵션)
+메뉴 옵션 정보를 저장하는 테이블입니다.
+
+**필드:**
+- `id` (PRIMARY KEY): 옵션 고유 식별자 (자동 증가)
+- `name` (VARCHAR): 옵션 이름 (예: "샷 추가", "시럽 추가")
+- `price` (INTEGER): 옵션 추가 가격 (원 단위)
+- `menuId` (FOREIGN KEY): 연결된 메뉴 ID (Menus.id 참조)
+- `createdAt` (TIMESTAMP): 생성 일시
+- `updatedAt` (TIMESTAMP): 수정 일시
+
+**제약 조건:**
+- `name`: NOT NULL
+- `price`: NOT NULL, >= 0
+- `menuId`: NOT NULL, Menus.id 참조
+
+**관계:**
+- 하나의 메뉴는 여러 옵션을 가질 수 있음 (1:N)
+- 옵션은 반드시 하나의 메뉴에 속함
+
+#### 6.1.3 Orders (주문)
+주문 정보를 저장하는 테이블입니다.
+
+**필드:**
+- `id` (PRIMARY KEY): 주문 고유 식별자 (자동 증가)
+- `orderTime` (TIMESTAMP): 주문 일시
+- `status` (VARCHAR): 주문 상태 ('pending', 'preparing', 'completed')
+- `totalAmount` (INTEGER): 총 주문 금액 (원 단위)
+- `createdAt` (TIMESTAMP): 생성 일시
+- `updatedAt` (TIMESTAMP): 수정 일시
+
+**제약 조건:**
+- `orderTime`: NOT NULL
+- `status`: NOT NULL, 'pending' | 'preparing' | 'completed' 중 하나
+- `totalAmount`: NOT NULL, >= 0
+
+#### 6.1.4 OrderItems (주문 항목)
+주문에 포함된 메뉴 항목 정보를 저장하는 테이블입니다.
+
+**필드:**
+- `id` (PRIMARY KEY): 주문 항목 고유 식별자 (자동 증가)
+- `orderId` (FOREIGN KEY): 주문 ID (Orders.id 참조)
+- `menuId` (FOREIGN KEY): 메뉴 ID (Menus.id 참조)
+- `quantity` (INTEGER): 주문 수량
+- `unitPrice` (INTEGER): 단가 (메뉴 가격 + 옵션 가격)
+- `createdAt` (TIMESTAMP): 생성 일시
+
+**제약 조건:**
+- `orderId`: NOT NULL, Orders.id 참조
+- `menuId`: NOT NULL, Menus.id 참조
+- `quantity`: NOT NULL, > 0
+- `unitPrice`: NOT NULL, >= 0
+
+**관계:**
+- 하나의 주문은 여러 주문 항목을 가질 수 있음 (1:N)
+- 주문 항목은 반드시 하나의 주문에 속함
+- 주문 항목은 반드시 하나의 메뉴를 참조함
+
+#### 6.1.5 OrderItemOptions (주문 항목 옵션)
+주문 항목에 선택된 옵션 정보를 저장하는 테이블입니다.
+
+**필드:**
+- `id` (PRIMARY KEY): 주문 항목 옵션 고유 식별자 (자동 증가)
+- `orderItemId` (FOREIGN KEY): 주문 항목 ID (OrderItems.id 참조)
+- `optionId` (FOREIGN KEY): 옵션 ID (Options.id 참조)
+- `createdAt` (TIMESTAMP): 생성 일시
+
+**제약 조건:**
+- `orderItemId`: NOT NULL, OrderItems.id 참조
+- `optionId`: NOT NULL, Options.id 참조
+
+**관계:**
+- 하나의 주문 항목은 여러 옵션을 가질 수 있음 (1:N)
+- 주문 항목 옵션은 반드시 하나의 주문 항목에 속함
+- 주문 항목 옵션은 반드시 하나의 옵션을 참조함
+
+### 6.2 데이터 스키마를 위한 사용자 흐름
+
+#### 6.2.1 메뉴 조회 흐름
+1. **프론트엔드 요청**: 주문하기 화면 로드 시 메뉴 목록 요청
+2. **백엔드 처리**: 
+   - `Menus` 테이블에서 모든 메뉴 조회
+   - 각 메뉴에 연결된 `Options` 정보 조회
+   - 메뉴와 옵션 정보를 조합하여 응답
+3. **프론트엔드 표시**: 
+   - 메뉴 카드에 메뉴 정보 표시 (이름, 가격, 설명, 이미지)
+   - 옵션 체크박스에 옵션 정보 표시
+   - 관리자 화면의 재고 현황에 재고 수량 표시
+
+#### 6.2.2 주문 생성 흐름
+1. **사용자 액션**: 
+   - 주문하기 화면에서 커피 메뉴 선택
+   - 옵션 선택
+   - 장바구니에 추가
+   - '주문하기' 버튼 클릭
+2. **프론트엔드 요청**: 
+   - 주문 정보를 백엔드로 전송
+   - 주문 내용: 메뉴 ID, 수량, 선택된 옵션 ID 목록, 총 금액
+3. **백엔드 처리**: 
+   - `Orders` 테이블에 주문 정보 저장
+     - `orderTime`: 현재 시간
+     - `status`: 'pending' (주문 접수 전)
+     - `totalAmount`: 총 주문 금액
+   - `OrderItems` 테이블에 주문 항목 저장
+     - 각 메뉴별로 주문 항목 생성
+     - `unitPrice`: 메뉴 가격 + 선택된 옵션 가격 합계
+   - `OrderItemOptions` 테이블에 선택된 옵션 저장
+     - 각 주문 항목에 대해 선택된 옵션 연결
+4. **응답**: 주문 생성 성공 응답 (주문 ID 포함)
+
+#### 6.2.3 주문 현황 조회 흐름
+1. **프론트엔드 요청**: 관리자 화면 로드 시 주문 목록 요청
+2. **백엔드 처리**: 
+   - `Orders` 테이블에서 모든 주문 조회 (최신순 정렬)
+   - 각 주문에 대한 `OrderItems` 조회
+   - 각 주문 항목에 대한 `OrderItemOptions` 조회
+   - 메뉴 정보 조회 (메뉴 이름 등)
+   - 주문 정보를 조합하여 응답
+3. **프론트엔드 표시**: 
+   - 주문 현황 섹션에 주문 목록 표시
+   - 주문 시간, 주문 내용(메뉴, 수량, 옵션), 금액 표시
+   - 주문 상태에 따른 버튼 표시
+
+#### 6.2.4 주문 상태 변경 흐름
+1. **사용자 액션**: 관리자가 '주문 접수' 버튼 클릭
+2. **프론트엔드 요청**: 
+   - 주문 ID와 새로운 상태('preparing')를 백엔드로 전송
+3. **백엔드 처리**: 
+   - 주문 상태 변경 전 재고 확인
+     - 주문 항목의 메뉴 ID와 수량 확인
+     - `Menus` 테이블에서 해당 메뉴의 재고 확인
+     - 재고가 부족하면 에러 응답
+   - 재고가 충분한 경우:
+     - `Orders` 테이블에서 주문 상태를 'preparing'으로 변경
+     - `Menus` 테이블에서 해당 메뉴들의 재고 차감
+       - 각 주문 항목의 메뉴 ID와 수량만큼 재고 감소
+4. **응답**: 주문 상태 변경 성공 응답
+5. **추가 상태 변경**: 
+   - '제조 완료' 버튼 클릭 시 주문 상태를 'completed'로 변경
+   - 이 경우 재고 차감은 없음 (이미 주문 접수 시 차감됨)
+
+### 6.3 API 설계
+
+#### 6.3.1 메뉴 관련 API
+
+##### GET /api/menus
+주문하기 화면에서 커피 메뉴 목록을 조회합니다.
+
+**요청:**
+- Method: GET
+- Headers: 없음
+- Body: 없음
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  menus: [
+    {
+      id: number,
+      name: string,
+      description: string,
+      price: number,
+      imageUrl: string,
+      options: [
+        {
+          id: number,
+          name: string,
+          price: number
+        }
+      ]
+    }
+  ]
+}
+```
+
+**에러 응답:**
+- Status: 500 Internal Server Error
+- Body: `{ error: string }`
+
+#### 6.3.2 주문 관련 API
+
+##### POST /api/orders
+사용자가 주문하기 버튼을 클릭하면 주문 정보를 데이터베이스에 저장합니다.
+
+**요청:**
+- Method: POST
+- Headers: `Content-Type: application/json`
+- Body:
+```javascript
+{
+  items: [
+    {
+      menuId: number,
+      quantity: number,
+      optionIds: number[]  // 선택된 옵션 ID 목록
+    }
+  ],
+  totalAmount: number
+}
+```
+
+**응답:**
+- Status: 201 Created
+- Body:
+```javascript
+{
+  orderId: number,
+  message: "주문이 생성되었습니다."
+}
+```
+
+**에러 응답:**
+- Status: 400 Bad Request
+  - Body: `{ error: "잘못된 요청 데이터입니다." }`
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+##### GET /api/orders/:orderId
+주문 ID를 전달하면 해당 주문 정보를 조회합니다.
+
+**요청:**
+- Method: GET
+- Headers: 없음
+- Path Parameters:
+  - `orderId`: 주문 ID (number)
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  order: {
+    id: number,
+    orderTime: string,  // ISO 8601 형식
+    status: string,     // 'pending' | 'preparing' | 'completed'
+    totalAmount: number,
+    items: [
+      {
+        menuId: number,
+        menuName: string,
+        quantity: number,
+        unitPrice: number,
+        selectedOptions: [
+          {
+            id: number,
+            name: string,
+            price: number
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**에러 응답:**
+- Status: 404 Not Found
+  - Body: `{ error: "주문을 찾을 수 없습니다." }`
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+##### GET /api/admin/orders
+관리자 화면에서 모든 주문 목록을 조회합니다.
+
+**요청:**
+- Method: GET
+- Headers: 없음
+- Query Parameters: 없음
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  orders: [
+    {
+      id: number,
+      orderTime: string,  // ISO 8601 형식
+      status: string,     // 'pending' | 'preparing' | 'completed'
+      totalAmount: number,
+      items: [
+        {
+          menuId: number,
+          menuName: string,
+          quantity: number,
+          unitPrice: number,
+          selectedOptions: string[]  // 옵션 이름 배열
+        }
+      ]
+    }
+  ]
+}
+```
+
+**정렬:**
+- 주문 목록은 `orderTime` 기준 내림차순 (최신 주문이 먼저)
+
+**에러 응답:**
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+##### PUT /api/admin/orders/:orderId/status
+주문 상태를 변경합니다. 주문 접수 시 재고도 자동으로 차감됩니다.
+
+**요청:**
+- Method: PUT
+- Headers: `Content-Type: application/json`
+- Path Parameters:
+  - `orderId`: 주문 ID (number)
+- Body:
+```javascript
+{
+  status: 'preparing' | 'completed'
+}
+```
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  message: "주문 상태가 변경되었습니다.",
+  order: {
+    id: number,
+    status: string,
+    // ... 기타 주문 정보
+  }
+}
+```
+
+**에러 응답:**
+- Status: 400 Bad Request
+  - Body: `{ error: "재고가 부족합니다." }` (주문 접수 시 재고 부족)
+  - Body: `{ error: "잘못된 상태 값입니다." }`
+- Status: 404 Not Found
+  - Body: `{ error: "주문을 찾을 수 없습니다." }`
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+**비즈니스 로직:**
+- 상태가 'preparing'으로 변경될 때 (주문 접수):
+  1. 주문 항목의 메뉴 ID와 수량 확인
+  2. 각 메뉴의 재고 확인
+  3. 재고가 부족하면 에러 응답
+  4. 재고가 충분하면:
+     - 주문 상태를 'preparing'으로 변경
+     - 각 메뉴의 재고를 주문 수량만큼 차감
+- 상태가 'completed'로 변경될 때 (제조 완료):
+  - 주문 상태만 변경 (재고 차감 없음)
+
+#### 6.3.3 재고 관련 API
+
+##### GET /api/admin/inventory
+관리자 화면에서 재고 현황을 조회합니다.
+
+**요청:**
+- Method: GET
+- Headers: 없음
+- Body: 없음
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  inventory: [
+    {
+      menuId: number,
+      menuName: string,
+      stock: number
+    }
+  ]
+}
+```
+
+**에러 응답:**
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+##### PUT /api/admin/inventory/:menuId
+관리자가 재고 수량을 수정합니다.
+
+**요청:**
+- Method: PUT
+- Headers: `Content-Type: application/json`
+- Path Parameters:
+  - `menuId`: 메뉴 ID (number)
+- Body:
+```javascript
+{
+  stock: number  // 새로운 재고 수량
+}
+```
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  message: "재고가 수정되었습니다.",
+  inventory: {
+    menuId: number,
+    menuName: string,
+    stock: number
+  }
+}
+```
+
+**에러 응답:**
+- Status: 400 Bad Request
+  - Body: `{ error: "재고는 0 이상이어야 합니다." }`
+- Status: 404 Not Found
+  - Body: `{ error: "메뉴를 찾을 수 없습니다." }`
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+**비즈니스 로직:**
+- 재고 수량은 0 이상이어야 함
+- 재고 증가/감소는 프론트엔드에서 delta 값을 계산하여 전송하거나, 백엔드에서 직접 수량을 설정
+
+#### 6.3.4 대시보드 통계 API
+
+##### GET /api/admin/dashboard
+관리자 대시보드의 통계 정보를 조회합니다.
+
+**요청:**
+- Method: GET
+- Headers: 없음
+- Body: 없음
+
+**응답:**
+- Status: 200 OK
+- Body:
+```javascript
+{
+  totalOrders: number,      // 전체 주문 수
+  pendingOrders: number,    // 주문 대기 수
+  preparingOrders: number,  // 제조 중 주문 수
+  completedOrders: number   // 제조 완료 주문 수
+}
+```
+
+**에러 응답:**
+- Status: 500 Internal Server Error
+  - Body: `{ error: string }`
+
+### 6.4 데이터베이스 스키마 설계
+
+#### 6.4.1 테이블 관계도
+```
+Menus (1) ──< (N) Options
+  │
+  │ (1)
+  │
+  │< (N) OrderItems
+  │         │
+  │         │ (1)
+  │         │
+  │         │< (N) OrderItemOptions
+  │         │         │
+  │         │         │ (N)
+  │         │         │
+  │         │         │> (1) Options
+  │         │
+Orders (1) ─┘
+```
+
+#### 6.4.2 인덱스 설계
+- `Menus.name`: UNIQUE 인덱스
+- `Orders.orderTime`: 인덱스 (정렬 성능 향상)
+- `Orders.status`: 인덱스 (필터링 성능 향상)
+- `OrderItems.orderId`: 인덱스 (JOIN 성능 향상)
+- `OrderItems.menuId`: 인덱스 (JOIN 성능 향상)
+
+#### 6.4.3 트랜잭션 처리
+- 주문 생성 시: Orders, OrderItems, OrderItemOptions 삽입을 하나의 트랜잭션으로 처리
+- 주문 상태 변경 시 (주문 접수): Orders 업데이트와 Menus 재고 차감을 하나의 트랜잭션으로 처리
+- 재고 수정 시: Menus 업데이트를 트랜잭션으로 처리
+
+### 6.5 에러 처리
+
+#### 6.5.1 공통 에러 응답 형식
+```javascript
+{
+  error: string,           // 에러 메시지
+  code?: string,           // 에러 코드 (선택 사항)
+  details?: any            // 상세 정보 (선택 사항)
+}
+```
+
+#### 6.5.2 HTTP 상태 코드
+- `200 OK`: 요청 성공
+- `201 Created`: 리소스 생성 성공
+- `400 Bad Request`: 잘못된 요청 (유효성 검사 실패 등)
+- `404 Not Found`: 리소스를 찾을 수 없음
+- `500 Internal Server Error`: 서버 내부 오류
+
+### 6.6 보안 고려사항
+
+#### 6.6.1 입력 검증
+- 모든 입력 데이터에 대한 유효성 검사
+- SQL Injection 방지 (Prepared Statement 사용)
+- XSS 방지 (입력 데이터 이스케이프 처리)
+
+#### 6.6.2 데이터 무결성
+- 외래 키 제약 조건으로 데이터 무결성 보장
+- 트랜잭션을 통한 원자성 보장
+- 재고 차감 시 동시성 제어 (Optimistic Lock 또는 Pessimistic Lock)
+
+### 6.7 성능 최적화
+
+#### 6.7.1 쿼리 최적화
+- N+1 쿼리 문제 방지 (JOIN 또는 Eager Loading 사용)
+- 필요한 컬럼만 조회 (SELECT * 지양)
+- 인덱스 활용
+
+#### 6.7.2 캐싱 전략
+- 메뉴 목록은 변경 빈도가 낮으므로 캐싱 고려
+- 재고 정보는 실시간성이 중요하므로 캐싱 지양
+
+### 6.8 개발 우선순위
+
+#### 6.8.1 1단계 (핵심 기능)
+1. 데이터베이스 스키마 생성
+2. GET /api/menus 구현
+3. POST /api/orders 구현
+4. GET /api/admin/orders 구현
+5. PUT /api/admin/orders/:orderId/status 구현 (주문 접수 시 재고 차감 포함)
+
+#### 6.8.2 2단계 (관리 기능)
+1. GET /api/admin/inventory 구현
+2. PUT /api/admin/inventory/:menuId 구현
+3. GET /api/admin/dashboard 구현
+
+#### 6.8.3 3단계 (추가 기능)
+1. GET /api/orders/:orderId 구현
+2. 에러 처리 강화
+3. 성능 최적화
+
