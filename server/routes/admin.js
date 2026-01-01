@@ -41,13 +41,43 @@ router.put('/orders/:orderId/status', async (req, res) => {
       order 
     });
   } catch (error) {
-    console.error('주문 상태 변경 오류:', error);
+    console.error('=== 라우터에서 주문 상태 변경 오류 처리 ===');
+    console.error('오류 메시지:', error.message);
+    console.error('오류 이름:', error.name);
+    console.error('오류 스택:', error.stack);
+    if (error.originalError) {
+      console.error('원본 오류:', error.originalError);
+    }
     
+    // 특정 에러 메시지 처리
     if (error.message === '재고가 부족합니다.') {
       return res.status(400).json({ error: error.message });
     }
     
-    res.status(500).json({ error: '주문 상태 변경 중 오류가 발생했습니다.' });
+    if (error.message && error.message.includes('메뉴 ID')) {
+      return res.status(404).json({ error: error.message });
+    }
+    
+    if (error.message && error.message.includes('주문 항목')) {
+      return res.status(400).json({ error: error.message });
+    }
+    
+    if (error.message && error.message.includes('주문을 찾을 수 없습니다')) {
+      return res.status(404).json({ error: error.message });
+    }
+    
+    // 기타 오류는 상세 메시지 포함
+    const errorMessage = error.message || '주문 상태 변경 중 오류가 발생했습니다.';
+    res.status(500).json({ 
+      error: errorMessage,
+      details: process.env.NODE_ENV === 'development' ? {
+        message: error.message,
+        name: error.name,
+        stack: error.stack,
+        orderId: error.orderId,
+        newStatus: error.newStatus
+      } : undefined
+    });
   }
 });
 

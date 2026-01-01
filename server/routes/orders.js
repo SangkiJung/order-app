@@ -23,7 +23,17 @@ router.post('/', async (req, res) => {
     });
   } catch (error) {
     console.error('주문 생성 오류:', error);
-    res.status(500).json({ error: '주문 생성 중 오류가 발생했습니다.' });
+    console.error('오류 스택:', error.stack);
+    
+    // 특정 에러 메시지 처리
+    if (error.message && error.message.includes('메뉴 ID')) {
+      return res.status(404).json({ error: error.message });
+    }
+    
+    res.status(500).json({ 
+      error: error.message || '주문 생성 중 오류가 발생했습니다.',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
   }
 });
 
@@ -45,7 +55,10 @@ router.get('/:orderId', async (req, res) => {
     res.json({ order });
   } catch (error) {
     console.error('주문 조회 오류:', error);
-    res.status(500).json({ error: '주문 조회 중 오류가 발생했습니다.' });
+    res.status(500).json({ 
+      error: error.message || '주문 조회 중 오류가 발생했습니다.',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
   }
 });
 

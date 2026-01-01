@@ -30,7 +30,10 @@ export const query = async (text, params) => {
   try {
     const res = await pool.query(text, params);
     const duration = Date.now() - start;
-    console.log('쿼리 실행:', { text, duration, rows: res.rowCount });
+    // 개발 환경에서만 쿼리 로그 출력
+    if (process.env.NODE_ENV === 'development') {
+      console.log('쿼리 실행:', { text, duration, rows: res.rowCount });
+    }
     return res;
   } catch (error) {
     console.error('쿼리 실행 오류:', error);
@@ -40,22 +43,29 @@ export const query = async (text, params) => {
 
 // 트랜잭션 헬퍼 함수
 export const getClient = async () => {
-  const client = await pool.connect();
-  const query = client.query.bind(client);
-  const release = client.release.bind(client);
-  
-  // 타임아웃 설정
-  const timeout = setTimeout(() => {
-    console.error('클라이언트가 10초 이상 유지되었습니다.');
-  }, 10000);
-  
-  // release를 오버라이드하여 타임아웃도 해제
-  client.release = () => {
-    clearTimeout(timeout);
-    return release();
-  };
-  
-  return client;
+  try {
+    const client = await pool.connect();
+    const originalRelease = client.release.bind(client);
+    
+    // 타임아웃 설정
+    const timeout = setTimeout(() => {
+      console.error('클라이언트가 10초 이상 유지되었습니다.');
+    }, 10000);
+    
+    // release를 오버라이드하여 타임아웃도 해제
+    client.release = () => {
+      clearTimeout(timeout);
+      return originalRelease();
+    };
+    
+    if (process.env.NODE_ENV === 'development') {
+      console.log('데이터베이스 클라이언트 연결 성공');
+    }
+    return client;
+  } catch (error) {
+    console.error('데이터베이스 클라이언트 연결 실패:', error);
+    throw error;
+  }
 };
 
 export default pool;

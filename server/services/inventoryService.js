@@ -11,7 +11,7 @@ export const getInventory = async () => {
 // 재고 수정
 export const updateInventory = async (menuId, stock) => {
   const result = await query(
-    'UPDATE menus SET stock = $1, updatedAt = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id, name, stock',
+    'UPDATE menus SET stock = $1, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id, name, stock',
     [stock, menuId]
   );
 

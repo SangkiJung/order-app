@@ -5,6 +5,7 @@ import pool from './config/db.js';
 import menusRouter from './routes/menus.js';
 import ordersRouter from './routes/orders.js';
 import adminRouter from './routes/admin.js';
+import { updateTriggerFunction } from './database/updateTrigger.js';
 
 // 환경 변수 로드
 dotenv.config();
@@ -47,8 +48,24 @@ app.use('/api/orders', ordersRouter);
 app.use('/api/admin', adminRouter);
 
 // 서버 시작
-app.listen(PORT, () => {
-  console.log(`서버가 포트 ${PORT}에서 실행 중입니다.`);
-  console.log(`http://localhost:${PORT}`);
-});
+const startServer = async () => {
+  try {
+    // 트리거 함수 업데이트 (서버 시작 시 자동으로 수정)
+    try {
+      await updateTriggerFunction();
+    } catch (triggerError) {
+      console.warn('트리거 함수 업데이트 실패 (계속 진행):', triggerError.message);
+    }
+    
+    app.listen(PORT, () => {
+      console.log(`서버가 포트 ${PORT}에서 실행 중입니다.`);
+      console.log(`http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error('서버 시작 실패:', error);
+    process.exit(1);
+  }
+};
+
+startServer();
 

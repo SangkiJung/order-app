@@ -18,15 +18,34 @@ function App() {
   const [loading, setLoading] = useState(true)
 
   // 메뉴 목록 로드
-  const loadMenus = async () => {
+  const loadMenus = async (showAlert = true) => {
     try {
       const response = await fetch(`${API_BASE_URL}/menus`)
-      if (!response.ok) throw new Error('메뉴 조회 실패')
+      if (!response.ok) {
+        throw new Error(`메뉴 조회 실패: ${response.status}`)
+      }
       const data = await response.json()
+      
+      if (!data.menus || !Array.isArray(data.menus)) {
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('메뉴 데이터 형식이 올바르지 않습니다:', data)
+        }
+        setMenus([])
+        return
+      }
+      
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`메뉴 목록 로드 완료: ${data.menus.length}개 메뉴`)
+      }
       setMenus(data.menus)
     } catch (error) {
       console.error('메뉴 로드 오류:', error)
-      alert('메뉴를 불러오는데 실패했습니다.')
+      // 오류 발생 시 빈 배열로 설정하여 UI 오류 방지
+      setMenus([])
+      // 알림 표시 여부를 파라미터로 제어
+      if (showAlert && currentView !== 'admin') {
+        alert('메뉴를 불러오는데 실패했습니다.')
+      }
     }
   }
 
@@ -34,19 +53,42 @@ function App() {
   const loadOrders = async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/admin/orders`)
-      if (!response.ok) throw new Error('주문 목록 조회 실패')
+      if (!response.ok) {
+        throw new Error(`주문 목록 조회 실패: ${response.status}`)
+      }
       const data = await response.json()
+      
+      if (!data.orders || !Array.isArray(data.orders)) {
+        console.warn('주문 데이터 형식이 올바르지 않습니다:', data)
+        setOrders([])
+        return
+      }
+      
       // API 응답 형식을 프론트엔드 형식으로 변환
       const formattedOrders = data.orders.map(order => ({
         orderId: order.id,
-        orderTime: order.orderTime,
-        items: order.items,
-        totalAmount: order.totalAmount,
-        status: order.status
+        orderTime: order.orderTime || order.ordertime,
+        items: (order.items || []).map(item => ({
+          menuId: item.menuId || item.menuid,
+          menuName: item.menuName || item.menuname || '메뉴 정보 없음',
+          quantity: item.quantity || 1,
+          unitPrice: item.unitPrice || item.unitprice || item.price || 0,
+          selectedOptions: Array.isArray(item.selectedOptions) 
+            ? item.selectedOptions 
+            : (item.selectedOptions ? [item.selectedOptions] : [])
+        })),
+        totalAmount: order.totalAmount || order.totalamount || 0,
+        status: order.status || 'pending'
       }))
+      
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`주문 목록 로드 완료: ${formattedOrders.length}개 주문`)
+      }
       setOrders(formattedOrders)
     } catch (error) {
       console.error('주문 목록 로드 오류:', error)
+      // 오류 발생 시 빈 배열로 설정하여 UI 오류 방지
+      setOrders([])
     }
   }
 
@@ -54,11 +96,25 @@ function App() {
   const loadInventory = async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/admin/inventory`)
-      if (!response.ok) throw new Error('재고 현황 조회 실패')
+      if (!response.ok) {
+        throw new Error(`재고 현황 조회 실패: ${response.status}`)
+      }
       const data = await response.json()
+      
+      if (!data.inventory || !Array.isArray(data.inventory)) {
+        console.warn('재고 데이터 형식이 올바르지 않습니다:', data)
+        setInventory([])
+        return
+      }
+      
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`재고 현황 로드 완료: ${data.inventory.length}개 항목`)
+      }
       setInventory(data.inventory)
     } catch (error) {
       console.error('재고 현황 로드 오류:', error)
+      // 오류 발생 시 빈 배열로 설정하여 UI 오류 방지
+      setInventory([])
     }
   }
 
@@ -88,11 +144,12 @@ function App() {
     }
     initData()
 
-    // 관리자 화면일 때 주기적으로 데이터 갱신
+    // 관리자 화면일 때 주기적으로 데이터 갱신 (메뉴 정보도 함께 갱신하여 동기화)
     const interval = setInterval(() => {
       if (currentView === 'admin') {
         loadOrders()
         loadInventory()
+        loadMenus(false) // 주기적 갱신 시에는 알림 표시 안 함
         loadDashboardStats()
       }
     }, 3000) // 3초마다 갱신
@@ -106,8 +163,13 @@ function App() {
     const cartItemKey = `${menu.id}-${optionNames}`
     
     const existingItem = cart.find(item => item.key === cartItemKey)
-    const inventoryItem = inventory.find(inv => inv.menuId === menu.id)
-    const availableStock = inventoryItem ? inventoryItem.stock : 0
+    // 메뉴 API의 stock을 우선 사용하고, 없으면 재고 API에서 조회
+    const menuId = typeof menu.id === 'number' ? menu.id : Number(menu.id)
+    const inventoryItem = inventory.find(inv => {
+      const invMenuId = typeof inv.menuId === 'number' ? inv.menuId : Number(inv.menuId)
+      return invMenuId === menuId
+    })
+    const availableStock = menu.stock !== undefined ? menu.stock : (inventoryItem ? inventoryItem.stock : 0)
     
     // 장바구니에 이미 담긴 같은 메뉴의 총 수량 계산 (옵션 상관없이)
     const totalCartQuantity = cart
@@ -162,8 +224,20 @@ function App() {
       
       // 수량 증가 시 재고 확인 (장바구니에 담긴 총 수량 고려)
       if (delta > 0) {
-        const inventoryItem = inventory.find(inv => inv.menuId === targetItem.menuId)
-        const availableStock = inventoryItem ? inventoryItem.stock : 0
+        // 메뉴 정보에서 stock 조회 (메뉴 API의 stock 우선 사용)
+        const menu = menus.find(m => {
+          const mId = typeof m.id === 'number' ? m.id : Number(m.id)
+          const tId = typeof targetItem.menuId === 'number' ? targetItem.menuId : Number(targetItem.menuId)
+          return mId === tId
+        })
+        
+        // 메뉴 API의 stock을 우선 사용하고, 없으면 재고 API에서 조회
+        const menuId = typeof targetItem.menuId === 'number' ? targetItem.menuId : Number(targetItem.menuId)
+        const inventoryItem = inventory.find(inv => {
+          const invMenuId = typeof inv.menuId === 'number' ? inv.menuId : Number(inv.menuId)
+          return invMenuId === menuId
+        })
+        const availableStock = menu?.stock !== undefined ? menu.stock : (inventoryItem ? inventoryItem.stock : 0)
         
         // 장바구니에 이미 담긴 같은 메뉴의 총 수량 계산 (현재 아이템 제외)
         const otherCartQuantity = prevCart
@@ -239,9 +313,13 @@ function App() {
       alert('주문이 완료되었습니다!')
       setCart([])
       
-      // 주문 목록 새로고침
-      await loadOrders()
-      await loadDashboardStats()
+      // 주문 목록 및 메뉴 정보 새로고침 (재고 동기화)
+      await Promise.all([
+        loadOrders(),
+        loadMenus(),
+        loadInventory(),
+        loadDashboardStats()
+      ])
     } catch (error) {
       console.error('주문 생성 오류:', error)
       alert(`주문 생성 실패: ${error.message}`)
@@ -251,10 +329,32 @@ function App() {
   // 재고 업데이트
   const updateStock = async (menuId, delta) => {
     try {
-      const inventoryItem = inventory.find(inv => inv.menuId === menuId)
-      if (!inventoryItem) return
+      // 재고 정보 찾기 (inventory 배열에서)
+      const inventoryItem = inventory.find(inv => {
+        const invMenuId = typeof inv.menuId === 'number' ? inv.menuId : Number(inv.menuId)
+        const targetMenuId = typeof menuId === 'number' ? menuId : Number(menuId)
+        return !isNaN(invMenuId) && !isNaN(targetMenuId) && invMenuId === targetMenuId
+      })
       
-      const newStock = Math.max(0, inventoryItem.stock + delta)
+      // 재고 정보가 없으면 메뉴 API에서 찾기
+      let currentStock = 0
+      if (inventoryItem) {
+        currentStock = inventoryItem.stock || 0
+      } else {
+        const menu = menus.find(m => {
+          const mId = typeof m.id === 'number' ? m.id : Number(m.id)
+          const targetMenuId = typeof menuId === 'number' ? menuId : Number(menuId)
+          return !isNaN(mId) && !isNaN(targetMenuId) && mId === targetMenuId
+        })
+        
+        if (!menu) {
+          throw new Error('메뉴를 찾을 수 없습니다.')
+        }
+        
+        currentStock = menu.stock !== undefined ? menu.stock : 0
+      }
+      
+      const newStock = Math.max(0, currentStock + delta)
       
       const response = await fetch(`${API_BASE_URL}/admin/inventory/${menuId}`, {
         method: 'PUT',
@@ -269,8 +369,11 @@ function App() {
         throw new Error(error.error || '재고 수정 실패')
       }
 
-      // 재고 현황 새로고침
-      await loadInventory()
+      // 재고 현황 및 메뉴 정보 새로고침 (데이터베이스 동기화)
+      await Promise.all([
+        loadInventory(),
+        loadMenus()
+      ])
     } catch (error) {
       console.error('재고 수정 오류:', error)
       alert(`재고 수정 실패: ${error.message}`)
@@ -289,8 +392,25 @@ function App() {
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || '주문 상태 변경 실패')
+        let errorMessage = '주문 상태 변경 실패'
+        let errorDetails = null
+        try {
+          const error = await response.json()
+          errorMessage = error.error || errorMessage
+          errorDetails = error.details || null
+          console.error('서버 오류 응답:', error)
+        } catch (e) {
+          // JSON 파싱 실패 시 기본 메시지 사용
+          errorMessage = `서버 오류 (${response.status})`
+          console.error('JSON 파싱 실패:', e)
+        }
+        
+        // 개발 환경에서는 상세 정보도 표시
+        if (errorDetails && process.env.NODE_ENV === 'development') {
+          console.error('오류 상세 정보:', errorDetails)
+        }
+        
+        throw new Error(errorMessage)
       }
 
       const data = await response.json()
@@ -302,13 +422,24 @@ function App() {
         alert('제조가 완료되었습니다.')
       }
 
-      // 데이터 새로고침
-      await loadOrders()
-      await loadInventory()
-      await loadDashboardStats()
+      // 데이터 새로고침 (메뉴 정보도 함께 갱신하여 재고 동기화)
+      // 순차적으로 로드하여 동기화 보장
+      try {
+        await loadOrders()
+        await loadInventory()
+        await loadMenus()
+        await loadDashboardStats()
+        if (process.env.NODE_ENV === 'development') {
+          console.log('주문 상태 변경 후 데이터 동기화 완료')
+        }
+      } catch (syncError) {
+        console.error('데이터 동기화 오류:', syncError)
+        // 동기화 실패해도 주문 상태 변경은 성공했으므로 계속 진행
+      }
     } catch (error) {
       console.error('주문 상태 변경 오류:', error)
-      alert(`주문 상태 변경 실패: ${error.message}`)
+      const errorMessage = error.message || '알 수 없는 오류가 발생했습니다.'
+      alert(`주문 상태 변경 실패: ${errorMessage}`)
     }
   }
 
@@ -342,6 +473,7 @@ function App() {
             onUpdateStock={updateStock}
             orders={orders}
             onUpdateOrderStatus={updateOrderStatus}
+            menus={menus}
           />
         )}
       </div>
@@ -374,12 +506,23 @@ function Header({ currentView, onViewChange }) {
 
 // 메뉴 섹션 컴포넌트
 function MenuSection({ menus, onAddToCart, inventory }) {
+  // 재고 정보를 메뉴 ID로 매핑하여 빠른 조회를 위한 Map 생성
+  const inventoryMap = new Map()
+  inventory.forEach(inv => {
+    // 숫자 타입으로 변환하여 저장
+    const menuId = typeof inv.menuId === 'number' ? inv.menuId : Number(inv.menuId)
+    inventoryMap.set(menuId, inv.stock)
+  })
+
   return (
     <section className="menu-section">
       <div className="menu-grid">
         {menus.map(menu => {
-          const inventoryItem = inventory.find(inv => inv.menuId === menu.id)
-          const stock = inventoryItem ? inventoryItem.stock : 0
+          // 메뉴 API의 stock을 우선 사용하고, 없으면 재고 API에서 조회
+          // 메뉴 ID를 숫자로 변환하여 일치 확인
+          const menuId = typeof menu.id === 'number' ? menu.id : Number(menu.id)
+          const stock = menu.stock !== undefined ? menu.stock : (inventoryMap.get(menuId) ?? 0)
+          
           return (
             <MenuCard 
               key={menu.id} 
@@ -520,12 +663,12 @@ function ShoppingCart({ cart, onUpdateQuantity, onRemove, totalAmount, onOrder }
 }
 
 // 관리자 화면 컴포넌트
-function AdminView({ dashboardStats, inventory, onUpdateStock, orders, onUpdateOrderStatus }) {
+function AdminView({ dashboardStats, inventory, onUpdateStock, orders, onUpdateOrderStatus, menus }) {
   return (
     <>
       <AdminDashboard stats={dashboardStats} />
-      <InventorySection inventory={inventory} onUpdateStock={onUpdateStock} />
-      <OrderSection orders={orders} onUpdateOrderStatus={onUpdateOrderStatus} />
+      <InventorySection inventory={inventory} onUpdateStock={onUpdateStock} menus={menus} />
+      <OrderSection orders={orders} onUpdateOrderStatus={onUpdateOrderStatus} menus={menus} />
     </>
   )
 }
@@ -557,26 +700,122 @@ function AdminDashboard({ stats }) {
   )
 }
 
-// 재고 현황 컴포넌트
-function InventorySection({ inventory, onUpdateStock }) {
+  // 재고 현황 컴포넌트
+function InventorySection({ inventory, onUpdateStock, menus }) {
   const getStockStatus = (stock) => {
     if (stock === 0) return { text: '품절', color: '#ef4444' }
     if (stock < 5) return { text: '주의', color: '#f59e0b' }
     return { text: '정상', color: '#10b981' }
   }
 
+  // 재고 수량 변경 핸들러 (확인 팝업 포함)
+  const handleStockChange = async (menuId, delta, menuName, currentStock) => {
+    const newStock = currentStock + delta
+    const action = delta > 0 ? '증가' : '감소'
+    const changeAmount = Math.abs(delta)
+    
+    const confirmMessage = `${menuName}의 재고를 ${changeAmount}개 ${action}하시겠습니까?\n현재 재고: ${currentStock}개\n변경 후 재고: ${newStock}개`
+    
+    if (window.confirm(confirmMessage)) {
+      await onUpdateStock(menuId, delta)
+    }
+  }
+
+  // 재고 정보를 메뉴 ID로 매핑 (빠른 조회를 위해)
+  const inventoryMap = new Map()
+  if (inventory && Array.isArray(inventory)) {
+    inventory.forEach(inv => {
+      if (inv && inv.menuId !== undefined) {
+        const menuId = typeof inv.menuId === 'number' ? inv.menuId : Number(inv.menuId)
+        if (!isNaN(menuId)) {
+          inventoryMap.set(menuId, inv)
+          inventoryMap.set(String(menuId), inv)
+        }
+      }
+    })
+  }
+
+  // 메뉴 API의 순서를 기준으로 재고 정보와 결합 (주문하기 화면과 동일한 순서 보장)
+  const inventoryWithMenu = (menus && Array.isArray(menus) ? menus : []).map(menu => {
+    if (!menu || menu.id === undefined) return null
+    
+    const menuId = typeof menu.id === 'number' ? menu.id : Number(menu.id)
+    if (isNaN(menuId)) return null
+    
+    // 재고 정보 찾기
+    let inv = inventoryMap.get(menuId)
+    if (!inv) {
+      inv = inventoryMap.get(String(menuId))
+    }
+    if (!inv && inventory && Array.isArray(inventory)) {
+      inv = inventory.find(i => {
+        const iMenuId = typeof i.menuId === 'number' ? i.menuId : Number(i.menuId)
+        return !isNaN(iMenuId) && iMenuId === menuId
+      })
+    }
+    
+    // 재고 정보가 있으면 재고 API의 stock 사용, 없으면 메뉴 API의 stock 사용
+    const stock = inv ? inv.stock : (menu.stock !== undefined ? menu.stock : 0)
+    const menuName = menu.name || (inv ? inv.menuName : '메뉴 정보 없음')
+    
+    return {
+      menuId: menuId,
+      menu: menu,
+      stock: stock,
+      menuName: menuName
+    }
+  }).filter(item => item !== null)
+  
+  // 재고 API에는 있지만 메뉴 API에는 없는 항목 추가 (혹시 모를 경우)
+  if (inventory && Array.isArray(inventory)) {
+    inventory.forEach(inv => {
+      if (!inv || inv.menuId === undefined) return
+      const menuId = typeof inv.menuId === 'number' ? inv.menuId : Number(inv.menuId)
+      if (isNaN(menuId)) return
+      
+      // 이미 포함되어 있는지 확인
+      const exists = inventoryWithMenu.some(item => item.menuId === menuId)
+      if (!exists) {
+        inventoryWithMenu.push({
+          menuId: menuId,
+          menu: null,
+          stock: inv.stock,
+          menuName: inv.menuName || '메뉴 정보 없음'
+        })
+      }
+    })
+  }
+
   return (
     <section className="inventory-section">
       <h2 className="section-title">재고 현황</h2>
       <div className="inventory-grid">
-        {inventory.map(item => {
+        {inventoryWithMenu.map(item => {
           const status = getStockStatus(item.stock)
+          const menu = item.menu
+          
           return (
             <div key={item.menuId} className="inventory-card">
               <div className="inventory-info">
-                <h3 className="inventory-menu-name">{item.menuName}</h3>
+                <h3 className="inventory-menu-name">
+                  {menu ? menu.name : item.menuName}
+                </h3>
+                {menu ? (
+                  <>
+                    {menu.description && (
+                      <p className="inventory-menu-description">{menu.description}</p>
+                    )}
+                    {menu.price !== undefined && (
+                      <p className="inventory-menu-price">{menu.price.toLocaleString()}원</p>
+                    )}
+                  </>
+                ) : (
+                  <p className="inventory-menu-description" style={{ color: '#999', fontStyle: 'italic' }}>
+                    메뉴 상세 정보를 불러올 수 없습니다
+                  </p>
+                )}
                 <div className="inventory-stock">
-                  <span className="stock-quantity">{item.stock}개</span>
+                  <span className="stock-quantity">재고: {item.stock}개</span>
                   <span className="stock-status" style={{ color: status.color }}>
                     {status.text}
                   </span>
@@ -585,14 +824,14 @@ function InventorySection({ inventory, onUpdateStock }) {
               <div className="inventory-controls">
                 <button 
                   className="stock-btn decrease"
-                  onClick={() => onUpdateStock(item.menuId, -1)}
+                  onClick={() => handleStockChange(item.menuId, -1, menu ? menu.name : item.menuName, item.stock)}
                   disabled={item.stock === 0}
                 >
                   -
                 </button>
                 <button 
                   className="stock-btn increase"
-                  onClick={() => onUpdateStock(item.menuId, 1)}
+                  onClick={() => handleStockChange(item.menuId, 1, menu ? menu.name : item.menuName, item.stock)}
                 >
                   +
                 </button>
@@ -606,7 +845,21 @@ function InventorySection({ inventory, onUpdateStock }) {
 }
 
 // 주문 현황 컴포넌트
-function OrderSection({ orders, onUpdateOrderStatus }) {
+function OrderSection({ orders, onUpdateOrderStatus, menus }) {
+  // 메뉴 정보를 메뉴 ID로 매핑 (메뉴 정보 동기화를 위해)
+  const menuMap = new Map()
+  if (menus && Array.isArray(menus)) {
+    menus.forEach(menu => {
+      if (menu && menu.id !== undefined) {
+        const menuId = typeof menu.id === 'number' ? menu.id : Number(menu.id)
+        if (!isNaN(menuId)) {
+          menuMap.set(menuId, menu)
+          menuMap.set(String(menuId), menu)
+        }
+      }
+    })
+  }
+
   const formatDateTime = (date) => {
     const d = new Date(date)
     const month = d.getMonth() + 1
@@ -665,22 +918,36 @@ function OrderSection({ orders, onUpdateOrderStatus }) {
                 </span>
               </div>
               <div className="order-items">
-                {order.items.map((item, index) => (
-                  <div key={index} className="order-item-detail">
-                    <span className="order-item-name">
-                      {item.menuName}
-                      {item.selectedOptions.length > 0 && 
-                        ` (${item.selectedOptions.join(', ')})`
-                      } x {item.quantity}
-                    </span>
-                    <span className="order-item-price">
-                      {(item.price * item.quantity).toLocaleString()}원
-                    </span>
-                  </div>
-                ))}
+                {order.items.map((item, index) => {
+                  // 메뉴 ID로 메뉴 정보 찾기 (동기화를 위해)
+                  const menuId = item.menuId ? (typeof item.menuId === 'number' ? item.menuId : Number(item.menuId)) : null
+                  const menu = menuId && !isNaN(menuId) ? (menuMap.get(menuId) || menuMap.get(String(menuId))) : null
+                  
+                  // 메뉴 정보가 있으면 메뉴 API의 정보를 우선 사용, 없으면 주문 데이터 사용
+                  const menuName = menu ? menu.name : (item.menuName || '메뉴 정보 없음')
+                  
+                  // unitPrice가 있으면 사용하고, 없으면 메뉴 가격 사용, 그래도 없으면 0으로 처리 (NaN 방지)
+                  const unitPrice = item.unitPrice || item.unitprice || item.price || (menu ? menu.price : 0) || 0
+                  const itemTotal = unitPrice * (item.quantity || 1)
+                  const selectedOptions = item.selectedOptions || []
+                  
+                  return (
+                    <div key={index} className="order-item-detail">
+                      <span className="order-item-name">
+                        {menuName}
+                        {selectedOptions.length > 0 && 
+                          ` (${Array.isArray(selectedOptions) ? selectedOptions.join(', ') : selectedOptions})`
+                        } x {item.quantity || 1}
+                      </span>
+                      <span className="order-item-price">
+                        {itemTotal.toLocaleString()}원
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
               <div className="order-footer">
-                <span className="order-total">총 {order.totalAmount.toLocaleString()}원</span>
+                <span className="order-total">총 {(order.totalAmount || 0).toLocaleString()}원</span>
                 {getStatusButton(order)}
               </div>
             </div>

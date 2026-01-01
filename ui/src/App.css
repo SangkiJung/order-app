@@ -466,12 +466,29 @@
   font-size: 1.1rem;
   font-weight: bold;
   color: #333;
+  margin-bottom: 0.25rem;
+}
+
+.inventory-menu-description {
+  font-size: 0.9rem;
+  color: #666;
+  margin: 0.25rem 0;
+}
+
+.inventory-menu-price {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #2563eb;
+  margin: 0.25rem 0 0.5rem 0;
 }
 
 .inventory-stock {
   display: flex;
   align-items: center;
   gap: 1rem;
+  margin-top: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e5e7eb;
 }
 
 .stock-quantity {
