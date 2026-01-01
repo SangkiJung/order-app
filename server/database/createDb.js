@@ -8,12 +8,17 @@ const { Client } = pkg;
 // 데이터베이스 생성 함수
 export const createDatabase = async () => {
   // postgres 데이터베이스에 연결 (기본 데이터베이스)
+  // Render.com과 같은 클라우드 환경에서는 SSL 연결이 필요합니다
   const adminClient = new Client({
     host: process.env.DB_HOST || 'localhost',
     port: process.env.DB_PORT || 5432,
     database: 'postgres', // 기본 데이터베이스
     user: process.env.DB_USER || 'postgres',
     password: process.env.DB_PASSWORD || '',
+    // 프로덕션 환경 또는 Render.com 환경에서는 SSL 활성화
+    ssl: process.env.NODE_ENV === 'production' || process.env.RENDER 
+      ? { rejectUnauthorized: false } 
+      : false,
   });
 
   try {

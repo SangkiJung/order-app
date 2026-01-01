@@ -6,12 +6,22 @@ dotenv.config();
 const { Pool } = pkg;
 
 // 데이터베이스 연결 풀 생성
+// Render.com과 같은 클라우드 환경에서는 SSL 연결이 필요합니다
+// localhost가 아닌 경우 SSL 활성화 (Render.com 등 원격 데이터베이스)
+const isRemoteDatabase = process.env.DB_HOST && 
+  process.env.DB_HOST !== 'localhost' && 
+  process.env.DB_HOST !== '127.0.0.1';
+
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: process.env.DB_PORT || 5432,
   database: process.env.DB_NAME || 'cozy_coffee',
   user: process.env.DB_USER || 'postgres',
   password: process.env.DB_PASSWORD || '',
+  // 원격 데이터베이스(예: Render.com)는 SSL 필수
+  ssl: isRemoteDatabase || process.env.NODE_ENV === 'production' || process.env.RENDER
+    ? { rejectUnauthorized: false }
+    : false,
 });
 
 // 연결 테스트

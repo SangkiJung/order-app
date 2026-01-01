@@ -16,12 +16,20 @@ const readSQLFile = (filename) => {
 // 데이터베이스 초기화 함수
 export const initDatabase = async () => {
   try {
-    // 먼저 데이터베이스가 존재하는지 확인하고 없으면 생성
-    console.log('데이터베이스 확인 중...');
-    await createDatabase();
-    
-    // 잠시 대기 (데이터베이스 생성 후 연결 안정화)
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    // Render.com과 같은 클라우드 환경에서는 데이터베이스가 이미 생성되어 있음
+    // 로컬 환경에서만 데이터베이스 생성 시도
+    if (process.env.NODE_ENV !== 'production' && !process.env.RENDER) {
+      console.log('데이터베이스 확인 중...');
+      try {
+        await createDatabase();
+        // 잠시 대기 (데이터베이스 생성 후 연결 안정화)
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      } catch (dbError) {
+        console.warn('데이터베이스 생성 단계 건너뜀 (이미 존재하거나 권한 없음):', dbError.message);
+      }
+    } else {
+      console.log('프로덕션 환경: 데이터베이스 생성 단계 건너뜀');
+    }
     
     const client = await pool.connect();
     
